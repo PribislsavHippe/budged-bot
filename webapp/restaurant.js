@@ -122,16 +122,23 @@
       if(!e.status)window.uxEvent?.('cabinet_load_error','restaurant',e.name==='TimeoutError'?'timeout':'network');$('restaurant-error').textContent=e.name==='TimeoutError'?'Ответ задерживается. Попробуй ещё раз.':e.message;$('restaurant-retry').hidden=false;}
     finally{busy=false;lock();}
   }
+  let openHoliday = standalone && location.hash === '#holiday-schedule';
   function showSchedule(){
     section='schedule';
     panel.querySelectorAll('[data-section]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section==='schedule')));
     if(!schedulePlaces.some(r=>r.id===selectedId))selectedId=schedulePlaces[0]?.id||null;
+    if(openHoliday)selectedId=schedulePlaces.find(r=>window.HolidayRoster?.matches(r.name))?.id||selectedId;
     placeSwitch(schedulePlaces);
     $('restaurant-title').textContent=schedulePlaces.find(r=>r.id===selectedId)?.name||'График смен';$('restaurant-content').hidden=true;$('restaurant-create').hidden=true;
     $('restaurant-month').hidden=true;$('restaurant-add').hidden=true;$('restaurant-schedule').hidden=false;
     openSchedule();
   }
-  const openSchedule=()=>window.RosterEditor?.open($('restaurant-schedule'),{places:schedulePlaces,placeId:selectedId,initData:tg?.initData||'',onAuth:()=>{if(site)showLogin();}});
+  function openSchedule(){
+    if(!window.RosterEditor)return;
+    const holiday=openHoliday;
+    openHoliday=false;
+    window.RosterEditor.open($('restaurant-schedule'),{places:schedulePlaces,placeId:selectedId,holiday,initData:tg?.initData||'',onAuth:()=>{if(site)showLogin();}});
+  }
   function showTeam(){
     section='team';$('restaurant-schedule').hidden=true;
     panel.querySelectorAll('[data-section]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section==='team')));
@@ -220,7 +227,7 @@
   });
   wide.addEventListener('change',()=>{if(lastData&&!busy)render(lastData);});
   $('restaurant-site').onclick=()=>{try{tg?.openLink?tg.openLink(siteUrl):window.open(siteUrl,'_blank','noopener');}catch(_){location.href=siteUrl;}};
-  if(standalone&&location.hash==='#schedule')section='schedule';
+  if(standalone&&(location.hash==='#schedule'||openHoliday))section='schedule';
   $('restaurant-add').onclick=()=>{$('restaurant-create').hidden=false;$('restaurant-name').focus();};
   $('restaurant-create-cancel').onclick=()=>{$('restaurant-create').hidden=true;};
   $('restaurant-select').onchange=()=>{selectedId=$('restaurant-select').value;

@@ -715,7 +715,9 @@
     }
     addEventListener('beforeunload',e=>{if(cur&&edits!==saved){e.preventDefault();e.returnValue='';}});
     addEventListener('resize',()=>{if(cur&&!normalEditor.hidden&&!q('.re-editview').hidden)sizeGrid();});
-    list();
+    if(opts.holiday&&holidayEditor&&window.HolidayRoster.matches(places.find(p=>p.id===placeId)?.name)){
+      holidayEditor.open(placeId);
+    }else list();
     root._roster={refresh:(fresh,id)=>{if(fresh?.length)places=fresh;if(id&&id!==placeId)setPlace(id);else if(!cur)list();},setPlace};
     return root._roster;
   }

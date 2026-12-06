@@ -4,6 +4,8 @@
 """
 import asyncio
 import html
+import os
+from uuid import uuid4
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
@@ -18,6 +20,7 @@ router.message.filter(F.chat.type == 'private', F.from_user.func(lambda user: is
 
 MESSAGE_LIMIT = 3800
 HOLIDAY_OFF_CALLBACK = 'roster:holiday-off:2026'
+HOLIDAY_REPEAT_PREFIX = 'roster:holiday-repeat:'
 
 
 def chunks(text):
@@ -34,13 +37,20 @@ def chunks(text):
 
 @router.message(Command('holidayoffs'))
 async def holiday_off_prompt(message):
-    markup = InlineKeyboardMarkup(inline_keyboard=[[
+    rows = [[
         InlineKeyboardButton(text='Запустить сбор на оба периода', callback_data=HOLIDAY_OFF_CALLBACK),
-    ]])
+    ], [
+        InlineKeyboardButton(text='Отправить ещё раз', callback_data=HOLIDAY_REPEAT_PREFIX + uuid4().hex),
+    ]]
+    host = (os.getenv('WEBHOOK_HOST') or '').rstrip('/')
+    if host:
+        rows.append([InlineKeyboardButton(text='Новогодний график', url=host + '/restaurant#holiday-schedule')])
+    markup = InlineKeyboardMarkup(inline_keyboard=rows)
     await message.answer('Сбор выходных на 16–31 декабря и 1–15 января.', reply_markup=markup)
 
 
-@router.callback_query(F.message.chat.type == 'private', F.data == HOLIDAY_OFF_CALLBACK)
+@router.callback_query(F.message.chat.type == 'private',
+                       (F.data == HOLIDAY_OFF_CALLBACK) | F.data.startswith(HOLIDAY_REPEAT_PREFIX))
 async def holiday_off_launch(callback):
     if not is_admin(callback.from_user.id):
         await callback.answer()
@@ -48,7 +58,8 @@ async def holiday_off_launch(callback):
     await callback.answer()
     from holiday_offs import launch
     try:
-        status = await launch(callback.bot, callback.from_user.id)
+        repeat_id = callback.data.removeprefix(HOLIDAY_REPEAT_PREFIX) if callback.data != HOLIDAY_OFF_CALLBACK else None
+        status = await launch(callback.bot, callback.from_user.id, repeat_id=repeat_id)
     except Exception as error:
         from diagnostics import failure
         failure(error, area='roster_wishes', stage='holiday_invitation')

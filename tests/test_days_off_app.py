@@ -6,7 +6,7 @@ import sys
 import unittest
 from datetime import date, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -35,20 +35,31 @@ class HolidayInvitation(unittest.IsolatedAsyncioTestCase):
         ]
         recipients = [{11: 'both', 22: 'december'}, {11: 'both', 33: 'january'}]
         bot = SimpleNamespace(send_message=AsyncMock())
-        db_results = [['claimed'], [], ['claimed'], [], ['claimed'], [], [], [], []]
+        sent_round = [['claimed'], [], ['claimed'], [], ['claimed'], []]
+        duplicate_round = [[], [], []]
+        db_results = (sent_round + duplicate_round + sent_round + duplicate_round + sent_round)
+        table = SimpleNamespace(upsert=Mock(side_effect=lambda payload, **kwargs: payload))
         with patch('admin.is_admin', return_value=True), patch('identity_chat.enabled', return_value=True), \
                 patch('roles.places', AsyncMock(return_value=[{'id': 'r', 'name': 'Итальянская'}])), \
-                patch('roster_api.off_recipients', AsyncMock(side_effect=recipients * 2)), patch('research.track'), \
+                patch('roster_api.off_recipients', AsyncMock(side_effect=recipients * 5)), patch('research.track'), \
                 patch('holiday_offs.prepare_periods', AsyncMock(return_value=rows)) as prepare, \
                 patch.dict(os.environ, {'WEBHOOK_HOST': 'https://bot.example'}), \
                 patch('holiday_offs.datetime', wraps=datetime) as clock, \
-                patch('db._execute', AsyncMock(side_effect=[SimpleNamespace(data=data) for data in db_results])):
+                patch('db.supabase.table', return_value=table), \
+                patch('db._execute', AsyncMock(side_effect=[SimpleNamespace(data=data) for data in db_results])) as execute:
             clock.now.return_value = datetime(2026, 11, 25, 16, tzinfo=holiday_offs.MSK)
             self.assertIn('3 из 3', await holiday_offs.launch(bot, 7))
             self.assertIn('Повторно не отправлял: 3.', await holiday_offs.launch(bot, 7))
-        self.assertEqual(prepare.await_count, 2)
+            self.assertIn('3 из 3', await holiday_offs.launch(bot, 7, repeat_id='first'))
+            self.assertIn('Повторно не отправлял: 3.', await holiday_offs.launch(bot, 7, repeat_id='first'))
+            self.assertIn('3 из 3', await holiday_offs.launch(bot, 7, repeat_id='second'))
+            claims = [call.args[0]['id'] for call in execute.await_args_list if isinstance(call.args[0], dict)]
+            self.assertEqual(claims[:3], claims[3:6])
+            self.assertEqual(claims[6:9], claims[9:12])
+            self.assertEqual(len(set(claims)), 9)
+        self.assertEqual(prepare.await_count, 5)
         prepare.assert_awaited_with('r', 7)
-        self.assertEqual([call.args[0] for call in bot.send_message.await_args_list], [11, 22, 33])
+        self.assertEqual([call.args[0] for call in bot.send_message.await_args_list], [11, 22, 33] * 3)
         for call in bot.send_message.await_args_list:
             self.assertIn('с 16 декабря по 15 января', call.args[1])
             button = call.kwargs['reply_markup'].inline_keyboard[0][0]

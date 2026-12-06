@@ -71,7 +71,7 @@ async def prepare_periods(restaurant_id, actor):
     return [found[period] for period in PERIODS]
 
 
-async def launch(bot, actor):
+async def launch(bot, actor, *, repeat_id=None):
     import os
     import db
     import research
@@ -123,7 +123,10 @@ async def launch(bot, actor):
         sent = previous = failed = 0
         for uid, (link, member_rosters) in members.items():
             # A Telegram timeout can arrive after delivery. Claim once before attempting the send.
-            operation = uuid5(NAMESPACE_URL, f'holiday-off-invitation:{restaurant_id}:{PERIODS[0][0]}:{link}')
+            key = f'holiday-off-invitation:{restaurant_id}:{PERIODS[0][0]}:{link}'
+            if repeat_id is not None:
+                key += f':repeat:{repeat_id}'
+            operation = uuid5(NAMESPACE_URL, key)
             claimed = (await db._execute(db.supabase.table('roster_wish_operations').upsert(
                 {'id': str(operation), 'link_id': link, 'roster_id': member_rosters[0], 'result': {}},
                 on_conflict='id', ignore_duplicates=True))).data
