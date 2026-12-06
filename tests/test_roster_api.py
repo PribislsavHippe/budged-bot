@@ -531,6 +531,23 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
     async def roster(self, action, uid, status=200, **body):
         return await self.post('/api/restaurant/roster/' + action, uid, status, **body)
 
+    async def test_holiday_resend_from_editor_is_owner_only(self):
+        self.fake.rows['restaurants'][0]['name'] = 'Итальянская'
+        repeat_id = '11111111-2222-4333-8444-555555555555'
+        with patch('admin.is_admin', side_effect=lambda uid: uid == OWNER), \
+                patch('holiday_offs.launch', AsyncMock(return_value='Отправлено.')) as launch:
+            owner = await self.roster('list', OWNER, restaurant_id=PLACE, holiday=True)
+            manager = await self.roster('list', MANAGER, restaurant_id=PLACE, holiday=True)
+            self.assertTrue(owner['can_resend_holiday'])
+            self.assertFalse(manager['can_resend_holiday'])
+            await self.roster('holiday_resend', MANAGER, 403, restaurant_id=PLACE, repeat_id=repeat_id)
+            await self.roster('holiday_resend', OWNER, 403, restaurant_id=OTHER, repeat_id=repeat_id)
+            bot = object()
+            with patch.dict(self.client.server.app, {'bot': bot}):
+                result = await self.roster('holiday_resend', OWNER, restaurant_id=PLACE, repeat_id=repeat_id)
+            self.assertEqual(result, {'status': 'Отправлено.'})
+            launch.assert_awaited_once_with(bot, OWNER, repeat_id=repeat_id.replace('-', ''))
+
     async def test_holiday_wishes_can_start_before_a_schedule_is_built(self):
         self.fake.rows['restaurants'][0]['name'] = 'Итальянская'
         with patch('roster_api.build_all') as build, patch('roster_api._building.locked', return_value=True):

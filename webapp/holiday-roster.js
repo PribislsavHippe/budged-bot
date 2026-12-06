@@ -24,6 +24,7 @@
       <h2 class="re-title">Новогодний график · ${G.period(days[0],days.at(-1))}</h2>
       <div class="re-actions">
         <button type="button" class="re-holiday" data-back>К обычному графику</button>
+        <button type="button" class="re-build" data-resend hidden>Отправить сбор ещё раз</button>
         <button type="button" class="re-build" data-build hidden>Собрать заново</button>
         <button type="button" class="btn" data-create hidden>Подготовить график</button>
       </div></div>
@@ -38,12 +39,15 @@
     const q = selector => view.querySelector(selector);
     const sheet = q('.sg-sheet'), grid = q('table'), scroller = grid.parentElement;
     const build = q('[data-build]'), create = q('[data-create]'), back = q('[data-back]');
+    const resend = q('[data-resend]');
     const daySettings = q('.re-day'), dayCount = q('[data-day-count]');
     const approval = q('[data-approve-count]');
     const sc = G.scroller(grid,scroller,{sheet});
     const error = text => {q('.re-error').textContent = text || '';};
     const status = text => {q('[data-status]').textContent = text || '';q('[data-status]').hidden = !text;};
     let generation = 0, placeId, rows = [], people = [], busy = false, editing = null, selectedDay = null;
+
+    let repeatId = null;
 
     const knownPeriod = (range, list) => list.find(p => p.start === range.start && p.end === range.end);
     const partFor = day => rows[day <= ranges[0].end ? 0 : 1];
@@ -55,7 +59,7 @@
     };
     const sameView = current => generation === current && !view.hidden;
     function controls() {
-      build.disabled = create.disabled = back.disabled = dayCount.disabled = approval.disabled = busy;
+      build.disabled = create.disabled = back.disabled = dayCount.disabled = approval.disabled = resend.disabled = busy;
     }
     function close() {
       generation++;
@@ -64,6 +68,23 @@
       editing = null;
     }
     back.onclick = () => {close();onClose();};
+
+    resend.onclick = async () => {
+      if (busy || !confirm('Ещё раз отправить сбор выходных официантам на оба периода?')) return;
+      const active = generation;
+      repeatId ||= crypto.randomUUID();
+      busy = true;controls();error('');status('Отправляю приглашения…');
+      try {
+        const result = await api('holiday_resend',{restaurant_id:placeId,repeat_id:repeatId},120000);
+        if (!sameView(active)) return;
+        repeatId = null;
+        status(result.status);
+      } catch (err) {
+        if (sameView(active)) {error(err.message);status('');}
+      } finally {
+        if (sameView(active)) {busy = false;controls();}
+      }
+    };
 
     async function load(periods) {
       const active = generation;
@@ -93,12 +114,13 @@
       const active = generation;
       normal.hidden = true;
       view.hidden = false;
-      sheet.hidden = build.hidden = create.hidden = daySettings.hidden = true;
+      sheet.hidden = build.hidden = create.hidden = daySettings.hidden = resend.hidden = true;
+      repeatId = null;
       rows = [];people = [];editing = selectedDay = null;placeId = restaurantId;
       busy = true;controls();error('');status('Загружаю график…');
       try {
-        const {periods} = await api('list',{restaurant_id:restaurantId,holiday:true});
-        if (sameView(active)) await load(periods);
+        const {periods,can_resend_holiday} = await api('list',{restaurant_id:restaurantId,holiday:true});
+        if (sameView(active)) {resend.hidden = !can_resend_holiday;await load(periods);}
       } catch (err) {
         if (sameView(active)) {error(err.message);status('');busy = false;controls();}
       }

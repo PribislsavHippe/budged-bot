@@ -566,7 +566,8 @@ def _track(uid, event, **extra):
 async def handle(request):
     from webapp_api import _auth, NO_CACHE
     from identity_chat import enabled
-    from holiday_offs import collection_only, is_holiday_restaurant, prepare_periods
+    from holiday_offs import collection_only, is_holiday_restaurant, launch, prepare_periods
+    from admin import is_admin
     uid, body = await _auth(request)
     if uid is None:
         return body
@@ -595,7 +596,19 @@ async def handle(request):
             if not include_collection:
                 rows = [row for row in rows if not collection_only(row)]
             return response({'restaurants': places, 'restaurant_id': restaurant_id,
-                             'periods': [_summary(r) for r in rows], 'trash': await trashed(restaurant_id)})
+                             'periods': [_summary(r) for r in rows], 'trash': await trashed(restaurant_id),
+                             'can_resend_holiday': include_collection and is_admin(uid)})
+        if action == 'holiday_resend':
+            restaurant_id = str(UUID(str(body.get('restaurant_id', ''))))
+            if not is_admin(uid) or not any(
+                    place['id'] == restaurant_id and is_holiday_restaurant(place['name']) for place in places):
+                return response({'error': 'Рассылка недоступна для этого ресторана.'}, 403)
+            stage = 'holiday_resend'
+            repeat_id = UUID(str(body.get('repeat_id', ''))).hex
+            bot = request.app.get('bot')
+            if not bot:
+                return response({'error': 'Бот сейчас недоступен. Попробуй позже.'}, 503)
+            return response({'status': await launch(bot, uid, repeat_id=repeat_id)})
         if action == 'holiday_prepare':
             restaurant_id = str(UUID(str(body.get('restaurant_id', ''))))
             if not any(place['id'] == restaurant_id and is_holiday_restaurant(place['name']) for place in places):
