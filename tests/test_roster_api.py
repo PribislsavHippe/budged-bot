@@ -657,6 +657,35 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         period = (await self.post('/api/schedule/view', WAITER))['period']
         self.assertEqual(next(p for p in period['people'] if p['me'])['cells'][day], '9-17')
 
+    async def test_late_availability_reaches_open_and_points_to_the_blocked_cell(self):
+        day = '2026-12-23'
+        made = await self.roster('create', MANAGER, restaurant_id=PLACE, start=day, end=day)
+        worker = next(person for person in made['draft']['people'] if person['name'] == 'Аня')
+        made['draft']['cells'].setdefault('Аня', {})[day] = '9'
+        saved = await self.roster('save', MANAGER, id=made['id'], revision=made['revision'], draft=made['draft'])
+        self.assertEqual(saved['draft']['time_rules'], {})
+        self.fake.rows['shift_time_rules'] = [
+            {'link_id': worker['link'], 'restaurant_id': PLACE, 'target': day, 'kind': 'limit',
+             'start_min': 540, 'end_min': 1020},
+        ]
+        latest = await self.roster('open', MANAGER, id=saved['id'])
+        self.assertEqual(latest['revision'], saved['revision'])
+        self.assertEqual(latest['draft']['time_rules']['Аня'][day], [540, 1020, None, None])
+        cell = {'name': 'Аня', 'day': day}
+        error = await self.roster('publish', MANAGER, 400, id=saved['id'], revision=saved['revision'])
+        self.assertEqual(error['availability_conflict'], cell)
+        self.assertIn('09:00–17:00', error['error'])
+        self.assertIn({**cell, 'text': error['error']}, latest['check']['items'])
+        self.assertIn({**cell, 'text': error['error']}, error['check']['items'])
+        row = self.fake.rows['rosters'][0]
+        self.assertEqual(row['revision'], saved['revision'])
+        self.assertEqual(row['draft']['cells']['Аня'][day], '9')
+        self.assertIsNone(row['published'])
+        saved['draft']['cells']['Аня'][day] = '9-17'
+        corrected = await self.roster('save', MANAGER, id=saved['id'], revision=saved['revision'], draft=saved['draft'])
+        await self.roster('publish', MANAGER, id=corrected['id'], revision=corrected['revision'])
+        self.assertEqual(self.fake.rows['rosters'][0]['published']['cells']['Аня'][day], '9-17')
+
     async def test_creating_a_schedule_builds_variants_and_the_rest_follows(self):
         made = await self.roster('create', MANAGER, restaurant_id=PLACE, start='2026-11-16', end='2026-11-22')
         # Менеджер в график смен не попадает: в нём только официанты.

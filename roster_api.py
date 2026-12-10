@@ -519,9 +519,11 @@ async def _load(roster_id, allowed):
     return rows[0]
 
 
-def _opened(row):
+def _opened(row, *, time_rules=None):
     start, end = _period(row)
     draft = without_auto_days_off(row['draft'])
+    if time_rules is not None:
+        draft = {**draft, 'time_rules': time_rules}
     if draft.get('removed'):
         # Срок вышел — убранного больше не показываем, даже если черновик с тех пор не сохраняли.
         days = {date.fromordinal(start.toordinal() + i).isoformat() for i in range((end - start).days + 1)}
@@ -681,7 +683,9 @@ async def handle(request):
             return response({'error': 'График не найден или доступ изменился.'}, 404)
         start, end = _period(row)
         if action == 'open':
-            return response({**_opened(row), 'team': await team(row['restaurant_id']),
+            # Сотрудник мог изменить часы после последнего сохранения черновика.
+            time_rules, _ = await time_rules_for(row['restaurant_id'], start, end, row['draft'])
+            return response({**_opened(row, time_rules=time_rules), 'team': await team(row['restaurant_id']),
                              'wishes': await days_off.wishes_for(row['restaurant_id'])})
         if action == 'delete':
             if row.get('published_at'):
@@ -789,7 +793,10 @@ async def handle(request):
             draft['time_rules'], _ = await time_rules_for(row['restaurant_id'], start, end, draft)
             unavailable = roster.audit(to_request(draft, start, end), to_schedule(draft)).unavailable
             if unavailable:
-                raise ValueError(roster.time_problem(*unavailable[0]))
+                name, day, rule = unavailable[0]
+                return response({'error': roster.time_problem(name, day, rule),
+                                 'availability_conflict': {'name': name, 'day': day.isoformat()},
+                                 'check': check(draft, start, end)}, 400)
             saved = await _save(row, uid, revision, {'draft': draft, 'published': without_removed(draft),
                                                      'published_at': now})
             _track(uid, 'roster_republished' if row.get('published_at') else 'roster_published')

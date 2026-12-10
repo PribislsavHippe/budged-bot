@@ -86,7 +86,7 @@
         body:JSON.stringify({...body,initData:opts.initData||''}),signal:AbortSignal.timeout(timeout)});
       let data;try{data=await r.json();}catch(_){throw new Error('Сервер не ответил. Попробуй ещё раз.');}
       if(r.status===401){opts.onAuth?.();throw new Error('Войди заново.');}
-      if(!r.ok){const e=new Error(data.error||'График пока недоступен.');e.status=r.status;throw e;}
+      if(!r.ok){const e=new Error(data.error||'График пока недоступен.');e.status=r.status;e.data=data;throw e;}
       return data;
     }
     root.querySelectorAll('.re-step').forEach(b=>b.onclick=()=>{const list=ordered(),i=list.findIndex(p=>p.id===cur?.id);const next=list[i+(+b.dataset.step)];if(next)load(next.id);});
@@ -344,11 +344,15 @@
       if(b.dataset.variant)pick(b.dataset.variant);
       else if('edit' in b.dataset){forcePick=false;applyView();}
     });
-    q('.re-report').addEventListener('click',e=>{
-      const b=e.target.closest('[data-problem]');if(!b)return;
-      const it=cur.check.items[+b.dataset.problem],r=it.name?D().people.findIndex(p=>p.name===it.name):-1;
+    function jumpProblem(it){
+      if(!it||!cur?.days.includes(it.day))return;
+      const r=it.name?D().people.findIndex(p=>p.name===it.name):-1;
       scroll.go(it.day);
       if(r>=0)select(r,it.day);else{sel=null;clearSel();side={kind:'day',day:it.day};renderPanel();}
+    }
+    q('.re-report').addEventListener('click',e=>{
+      const b=e.target.closest('[data-problem]');if(!b)return;
+      jumpProblem(cur.check?.items?.[+b.dataset.problem]);
     });
     // Два вида одного графика: сначала все варианты сразу, после выбора — правка выбранного.
     // На телефоне график только смотрят: всегда таблица, без выбора вариантов.
@@ -665,12 +669,18 @@
       if(!(await flush()))return;
       const problems=cur.check?.problems||0;
       if(!confirm(problems?`Нарушений: ${problems}. Всё равно опубликовать?`:'Опубликовать?'))return;
-      busy=true;renderState();error('');const version=edits;
-      try{const data=await api('publish',{id:cur.id,revision:cur.revision});
+      busy=true;renderState();error('');const {id,revision}=cur,version=edits;
+      try{const data=await api('publish',{id,revision});
         // Если всё же что-то изменилось за время запроса, локальный черновик остаётся и уйдёт следующим сохранением.
         accept(data,version===edits);renderAll();
         toast(data.notified?`Опубликовано. Сообщение отправлено: ${data.notified}`:'Опубликовано');}
-      catch(e){failed(e);}finally{busy=false;renderState();}
+      catch(e){
+        const issue=e.data?.availability_conflict;
+        if(issue&&e.data.check&&cur?.id===id&&version===edits){
+          cur.check=e.data.check;renderReport();jumpProblem(issue);
+        }
+        failed(e);
+      }finally{busy=false;renderState();}
     };
 
     // ─── создание периода ───
