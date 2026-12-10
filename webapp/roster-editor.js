@@ -149,7 +149,7 @@
       const keep=cur&&cur.id===data.id&&!replace?cur.draft:null;
       if(cur?.id!==data.id){undo=[];redo=[];forcePick=false;offsInfo=null;}
       cur={...data,days:daysOf(data.start,data.end),draft:keep||data.draft};
-      for(const key of ['off','cells','wish_off','wish_starts','days','events'])cur.draft[key]=cur.draft[key]||{};
+      for(const key of ['off','cells','wish_off','wish_ignored','wish_starts','days','events'])cur.draft[key]=cur.draft[key]||{};
       cur.draft.variants=cur.draft.variants||[];
       if(!keep)last=JSON.stringify(cur.draft);
       const i=periods.findIndex(p=>p.id===data.id),summary={id:data.id,start:data.start,end:data.end,published_at:data.published_at,changed:data.changed};
@@ -245,9 +245,7 @@
       const d=D();
       // Желательные выходные видны сразу, ещё до сборки: дни недели («по воскресеньям») и даты из свежих
       // пожеланий плюс то, что учла последняя сборка (решение владельца 16.11.2026).
-      const weekday=iso=>(new Date(iso+'T12:00:00').getDay()+6)%7;
-      const wished=n=>[...new Set([...((d.wish_off||{})[n]||[]),...((d.wish_dates||{})[n]||[]),...(offsInfo?.desired?.[n]||[]),
-        ...cur.days.filter(iso=>(offsInfo?.weekdays?.[n]||[]).includes(weekday(iso)))])];
+      const wished=n=>G.preferredDays(n,cur.days,d,offsInfo);
       return d.people.map(p=>({name:p.name,cells:d.cells[p.name]||{},off:d.off[p.name]||[],asked:offsInfo?.requests?.[p.name]||[],
         wish:wished(p.name)}));
     }
@@ -416,7 +414,7 @@
     function blockDay(f){
       const day=f.day,dis=day?'':' disabled',s=day?D().days[day]||{}:{},event=day?D().events[day]||'':'';
       const opening=day?(s.openers??(money(day)?2:1)):'';
-      const order=G.wishOrder(offsInfo?.request_order?.[day]);
+      const order=G.editableWishOrder(day,D(),offsInfo);
       q('.re-day').innerHTML=`<h4 class="re-sub">День<small>${day?esc(cur.holidays?.[day]||''):''}</small></h4>
         <div class="re-fields"><label>Людей<input type="number" min="0" max="60" data-day-field="count"${dis} value="${day?need(day):''}"></label>
         <label>Открывают<input type="number" min="0" max="10" data-day-field="openers"${dis} value="${opening}"></label>
@@ -565,7 +563,8 @@
       if(!confirm(`Убрать ${p.name} из графика?`))return;
       const d=D(),take=key=>{const v=d[key][p.name];delete d[key][p.name];return v;};
       (d.removed=d.removed||[]).push({person:{...p},index:r,removed_at:new Date().toISOString(),
-        cells:take('cells')||{},off:take('off')||[],wish_off:take('wish_off')||[],wish_starts:take('wish_starts')||[]});
+        cells:take('cells')||{},off:take('off')||[],wish_off:take('wish_off')||[],
+        wish_ignored:take('wish_ignored')||[],wish_starts:take('wish_starts')||[]});
       d.people.splice(r,1);
       side=null;sel=null;clearSel();changed();renderPanel();
     }
@@ -575,10 +574,16 @@
       if(d.people.some(p=>p.name.toLowerCase()===x.person.name.toLowerCase()))return error(`В графике уже есть «${x.person.name}».`);
       const at=Math.min(x.index,d.people.length);
       d.people.splice(at,0,x.person);
-      for(const key of ['cells','off','wish_off','wish_starts']){const v=x[key];if(v&&(Array.isArray(v)?v.length:Object.keys(v).length))d[key][x.person.name]=v;}
+      for(const key of ['cells','off','wish_off','wish_ignored','wish_starts']){const v=x[key];if(v&&(Array.isArray(v)?v.length:Object.keys(v).length))d[key][x.person.name]=v;}
       d.removed.splice(i,1);error('');
       side={kind:'person',r:at};sel=null;clearSel();changed();renderPanel();
     }
+    q('.re-day').addEventListener('click',e=>{
+      const b=e.target.closest('button[data-wish-ignore]'),day=focusOf().day;
+      if(!b||!day||busy||conflict)return;
+      D().wish_ignored=G.toggleWishIgnored(D().wish_ignored,b.dataset.wishIgnore,day);
+      changed();renderPanel();
+    });
     q('.re-day').addEventListener('change',e=>{
       const t=e.target,day=focusOf().day;if(!day)return;
       if(t.dataset.dayField&&!t.checkValidity()){t.reportValidity();return;}
@@ -624,7 +629,7 @@
       if(!showPick())renderGrid();
       const order=q('[data-day-wish-order]');
       if(order){
-        order.innerHTML=G.wishOrder(offsInfo?.request_order?.[focusOf().day]);
+        order.innerHTML=G.editableWishOrder(focusOf().day,D(),offsInfo);
         order.hidden=!order.innerHTML;
       }
     }

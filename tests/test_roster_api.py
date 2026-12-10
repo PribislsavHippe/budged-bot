@@ -238,6 +238,21 @@ class DraftTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.api.normalize({'people': [{'name': 'Аня'}, {'name': 'аня'}]}, START, END)
 
+    def test_ignoring_one_day_preserves_original_wishes_and_hard_days_off(self):
+        wanted, other = '2026-11-16', '2026-11-19'
+        draft = self.draft(wish_off={'Аня': [wanted]}, wish_dates={'Аня': [wanted, other]},
+                           off={'Аня': [wanted]}, wish_ignored={'Аня': [wanted], 'Чужой': [wanted]})
+        self.assertEqual(draft['wish_ignored'], {'Аня': [wanted]})
+        request = self.api.to_request(draft, START, END)
+        self.assertFalse(request.wish_off.get('Аня'))
+        self.assertEqual(request.wish_dates['Аня'], {date.fromisoformat(other)})
+        self.assertIn(date.fromisoformat(wanted), request.days_off['Аня'])
+        self.assertEqual(draft['wish_dates']['Аня'], [wanted, other])
+        shorter = self.api.trim(draft, date(2026, 11, 17), END)
+        self.assertEqual(shorter['wish_ignored'], {})
+        with self.assertRaises(ValueError):
+            self.draft(wish_ignored={'Аня': ['2026-12-01']})
+
     def test_russian_holidays_are_busy_days_unless_the_manager_says_otherwise(self):
         start, end = date(2026, 12, 29), date(2027, 1, 11)
         draft = self.api.normalize({'people': [{'name': 'Аня'}], 'days': {'2027-01-05': {'holiday': False}, '2026-12-30': {'holiday': True}}}, start, end)
@@ -858,6 +873,33 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
                 {'name': 'Боря', 'kind': 'required', 'ranked': True},
             ],
         })
+
+    async def test_manager_can_ignore_and_restore_preferred_day_without_editing_reply(self):
+        import roster_api
+        day, another, mandatory = '2026-11-18', '2026-11-20', '2026-11-19'
+        made = await self.roster('create', MANAGER, restaurant_id=PLACE, start='2026-11-16', end='2026-11-22')
+        row = self.fake.rows['rosters'][0]
+        row['collect_wishes_at'] = '2026-11-10T09:00:00Z'
+        worker = next(person for person in made['draft']['people'] if person['name'] == 'Аня')
+        reply = {'link_id': worker['link'], 'roster_id': row['id'], 'answered': True,
+                 'revision': 1, 'days': [mandatory], 'desired_days': [day, another]}
+        self.fake.rows['day_off_requests'] = [reply]
+        made['draft']['wish_ignored'] = {'Аня': [day]}
+        await self.roster('save', WAITER, 403, id=made['id'], revision=made['revision'], draft=made['draft'])
+        saved = await self.roster('save', MANAGER, id=made['id'], revision=made['revision'], draft=made['draft'])
+        again = await self.roster('open', MANAGER, id=saved['id'])
+        self.assertEqual(again['draft']['wish_ignored'], {'Аня': [day]})
+        built = await self.roster('build', MANAGER, id=saved['id'], revision=saved['revision'], draft=again['draft'])
+        request = roster_api.to_request(built['draft'], START, END)
+        self.assertEqual(request.wish_dates['Аня'], {date.fromisoformat(another)})
+        self.assertEqual(request.days_off['Аня'], {date.fromisoformat(mandatory)})
+        self.assertEqual(reply['desired_days'], [day, another])
+        replies = await self.roster('offs', MANAGER, id=saved['id'])
+        self.assertEqual(replies['desired']['Аня'], [day, another])
+        built['draft']['wish_ignored'] = {}
+        restored = await self.roster('save', MANAGER, id=built['id'], revision=built['revision'], draft=built['draft'])
+        request = roster_api.to_request(restored['draft'], START, END)
+        self.assertEqual(request.wish_dates['Аня'], {date.fromisoformat(day), date.fromisoformat(another)})
 
     async def test_check_offs_sends_to_saved_roster_including_staff_who_already_answered(self):
         import asyncio

@@ -47,4 +47,19 @@ const queue=G.wishOrder([{name:'<Боря>',kind:'preferred',ranked:true},{name:
   {name:'Вика',kind:'required',ranked:false}]);
 assert.match(queue,/<ol><li>&lt;Боря&gt; · желательно<\/li><li>Аня · обязательно<\/li><\/ol>/);
 assert.match(queue,/Время подачи не записано<\/p><ul><li>Вика · обязательно<\/li><\/ul>/);
+const wishDay='2026-11-16';
+const wishDraft={people:[{name:'Аня'},{name:'Боря'},{name:'Вика'}],wish_ignored:{'Боря':[wishDay]}};
+const wishes={request_order:{[wishDay]:[{name:'Аня',kind:'required',ranked:true},{name:'Боря',kind:'preferred',ranked:true}]},
+  desired:{'Боря':[wishDay]},weekdays:{'Вика':[0]}};
+assert.equal(G.preferredDays('Боря',[wishDay],wishDraft,wishes).length,0);
+assert.equal(G.preferredDays('Вика',[wishDay],wishDraft,wishes)[0],wishDay);
+const editable=G.editableWishOrder(wishDay,wishDraft,wishes);
+assert.ok(!editable.includes('data-wish-ignore="Аня"'),'mandatory requests have no action');
+assert.match(editable,/data-wish-ignore="Боря" aria-label="Вернуть желательный выходной: Боря"/);
+assert.match(editable,/data-wish-ignore="Вика" aria-label="Убрать желательный выходной: Вика"/);
+const restored=G.toggleWishIgnored(wishDraft.wish_ignored,'Боря',wishDay);
+assert.equal(JSON.stringify(restored),'{}');
+assert.equal(wishDraft.wish_ignored['Боря'][0],wishDay,'the input snapshot is not mutated');
+assert.match(G.editableWishOrder(wishDay,{...wishDraft,wish_ignored:restored},wishes),
+  /data-wish-ignore="Боря" aria-label="Убрать желательный выходной: Боря"/);
 console.log('Roster grid UI checks passed: greyed row in place, not editable, not counted, escaped; wished days marked; shift counts.');

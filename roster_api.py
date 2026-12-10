@@ -145,6 +145,8 @@ def normalize(draft, start, end):
               'wish_dates': per_person('wish_dates', in_period),
               'wish_starts': per_person('wish_starts', lambda h: _int(h, 6, 22, 'Удобный приход')),
               'days': {}, 'events': {}, 'cells': {}}
+    if ignored := per_person('wish_ignored', in_period):
+        result['wish_ignored'] = ignored
     for key, rule in (('wish_patterns', r'[1-7]/[1-7]'), ('pattern_history', r'[01]{1,14}')):
         source = draft.get(key) or {}
         if not isinstance(source, dict):
@@ -230,7 +232,8 @@ def clean_removed(raw, active, days, now=None):
         out.append({'person': {'name': name, 'student': bool(item['person'].get('student')), 'link': link},
                     'index': index if type(index) is int and 0 <= index <= roster.MAX_PEOPLE else 0,
                     'removed_at': at.astimezone(timezone.utc).isoformat(),
-                    'cells': cells, 'off': dated('off'), 'wish_off': dated('wish_off'), 'wish_starts': starts})
+                    'cells': cells, 'off': dated('off'), 'wish_off': dated('wish_off'),
+                    'wish_ignored': dated('wish_ignored'), 'wish_starts': starts})
     return out[:roster.MAX_PEOPLE]
 
 
@@ -243,7 +246,7 @@ def trim(draft, start, end):
     """Оставляет в черновике только дни нового периода. Варианты считались на прежние даты, поэтому сбрасываются."""
     inside = {date.fromordinal(start.toordinal() + i).isoformat() for i in range((end - start).days + 1)}
     out = dict(draft)
-    for key in ('off', 'off_auto', 'off_requested', 'wish_off', 'wish_dates'):
+    for key in ('off', 'off_auto', 'off_requested', 'wish_off', 'wish_dates', 'wish_ignored'):
         kept = {n: [d for d in days if d in inside] for n, days in (draft.get(key) or {}).items()}
         out[key] = {n: days for n, days in kept.items() if days}
     out['days'] = {d: s for d, s in (draft.get('days') or {}).items() if d in inside}
@@ -256,7 +259,8 @@ def trim(draft, start, end):
     out['variants'], out['variant'], out['picked'] = [], None, True
     out['removed'] = [{**item, 'cells': {d: v for d, v in (item.get('cells') or {}).items() if d in inside},
                        'off': [d for d in item.get('off') or [] if d in inside],
-                       'wish_off': [d for d in item.get('wish_off') or [] if d in inside]}
+                       'wish_off': [d for d in item.get('wish_off') or [] if d in inside],
+                       'wish_ignored': [d for d in item.get('wish_ignored') or [] if d in inside]}
                       for item in draft.get('removed') or [] if isinstance(item, dict)]
     return out
 
@@ -293,9 +297,17 @@ def to_request(draft, start, end):
     dates = lambda values: {date.fromisoformat(v) for v in values}
     request = roster.Request(start=start, end=end, people=[p['name'] for p in draft['people']])
     request.days_off = {n: dates(v) for n, v in draft['off'].items()}
-    request.wish_off = {n: dates(v) for n, v in draft['wish_off'].items()}
+    # Решение менеджера касается только желательной даты в этом черновике.
+    # Исходные пожелания не меняем, обязательные выходные по-прежнему действуют.
+    ignored = {n: dates(v) for n, v in draft.get('wish_ignored', {}).items()}
+
+    def effective_wishes(key):
+        return {n: remaining for n, values in draft.get(key, {}).items()
+                if (remaining := dates(values) - ignored.get(n, set()))}
+
+    request.wish_off = effective_wishes('wish_off')
     request.wish_starts = {n: set(v) for n, v in draft['wish_starts'].items()}
-    request.wish_dates = {n: dates(v) for n, v in draft.get('wish_dates', {}).items()}
+    request.wish_dates = effective_wishes('wish_dates')
     request.wish_patterns = draft.get('wish_patterns', {})
     request.pattern_history = draft.get('pattern_history', {})
     request.time_rules = roster_time_store.as_rules(draft.get('time_rules', {}))

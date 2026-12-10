@@ -142,8 +142,7 @@
           Object.assign(entry.cells,draft.cells?.[name]);
           entry.off.push(...(draft.off?.[name] || []));
           entry.asked.push(...required);
-          entry.wish.push(...(draft.wish_dates?.[name] || []),...(replies.desired?.[name] || []),
-            ...dates(ranges[index]).filter(day => (replies.weekdays?.[name] || []).includes((G.at(day).getDay()+6)%7)));
+          entry.wish.push(...G.preferredDays(name,dates(ranges[index]),draft,replies));
         }
       }
       people = [...named.values()];
@@ -249,19 +248,15 @@
       dayCount.value = need(selectedDay) ?? '';
       approval.checked = approvedCount(selectedDay) != null;
       const order = q('[data-day-wish-order]');
-      order.innerHTML = G.wishOrder(partFor(selectedDay)?.replies.request_order?.[selectedDay]);
+      const row = partFor(selectedDay);
+      order.innerHTML = row ? G.editableWishOrder(selectedDay,row.draft.draft,row.replies) : '';
       order.hidden = !order.innerHTML;
     }
-    async function saveDaySettings(settings) {
-      const day = selectedDay, row = partFor(day);
-      if (busy || !day || !row) return;
-      const {id,revision,draft} = row.draft;
-      const days = {...draft.days};
-      if (Object.keys(settings).length) days[day] = settings;else delete days[day];
-      const active = generation;
+    async function saveDayDraft(row,draft) {
+      const {id,revision} = row.draft, active = generation;
       busy = true;controls();error('');status('Сохраняю…');
       try {
-        const updated = await api('save',{id,revision,draft:{...draft,days}});
+        const updated = await api('save',{id,revision,draft});
         row.draft = {...row.draft,...updated};
         if (sameView(active)) {draw();status('Сохранено.');}
       } catch (err) {
@@ -270,6 +265,20 @@
         if (sameView(active)) {busy = false;controls();}
       }
     }
+    function saveDaySettings(settings) {
+      const day = selectedDay, row = partFor(day);
+      if (busy || !day || !row) return;
+      const draft = row.draft.draft, days = {...draft.days};
+      if (Object.keys(settings).length) days[day] = settings;else delete days[day];
+      return saveDayDraft(row,{...draft,days});
+    }
+    q('[data-day-wish-order]').onclick = event => {
+      const button = event.target.closest('button[data-wish-ignore]'), day = selectedDay, row = partFor(day);
+      if (!button || busy || editing || !day || !row) return;
+      const draft = row.draft.draft;
+      const wish_ignored = G.toggleWishIgnored(draft.wish_ignored,button.dataset.wishIgnore,day);
+      return saveDayDraft(row,{...draft,wish_ignored});
+    };
     dayCount.onchange = () => {
       if (!dayCount.checkValidity()) {dayCount.reportValidity();return;}
       const settings = {...settingsFor(selectedDay)};
