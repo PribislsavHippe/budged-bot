@@ -245,5 +245,12 @@
     return {expand,collapse,refresh:layout};
   }
 
-  window.ScheduleGrid={table,scroller,hover,landscape,parse,normalizeCell,clock,works,onDay,esc,dayName,period,at,staffingNeed,WD,MONTHS};
+  function wishOrder(entries){
+    if(!entries?.length)return '';
+    const item=entry=>`<li>${esc(entry.name)} · ${entry.kind==='required'?'обязательно':'желательно'}</li>`;
+    const ranked=entries.filter(entry=>entry.ranked), unknown=entries.filter(entry=>!entry.ranked);
+    return `<h4 class="re-sub">Пожелания к графику</h4>${ranked.length?`<ol>${ranked.map(item).join('')}</ol>`:''}
+      ${unknown.length?`<p class="re-wish">Время подачи не записано</p><ul>${unknown.map(item).join('')}</ul>`:''}`;
+  }
+  window.ScheduleGrid={table,scroller,hover,landscape,parse,normalizeCell,clock,works,onDay,esc,dayName,period,at,staffingNeed,wishOrder,WD,MONTHS};
 })();

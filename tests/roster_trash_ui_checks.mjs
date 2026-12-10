@@ -42,4 +42,9 @@ const staffing=G.table({days,people:[{name:'Аня',cells:{[days[0]]:'9',[days[1
 assert.match(staffing,/class="sg-approved" title="Утверждено: 1"><b>1<\/b>/);
 assert.match(staffing,/class="sg-bad" title="Утверждено: 2"><b>1<\/b>/);
 assert.equal(G.staffingNeed(days[0],{count:5,approved_count:0},{}),0);
+assert.equal(G.wishOrder([]),'');
+const queue=G.wishOrder([{name:'<Боря>',kind:'preferred',ranked:true},{name:'Аня',kind:'required',ranked:true},
+  {name:'Вика',kind:'required',ranked:false}]);
+assert.match(queue,/<ol><li>&lt;Боря&gt; · желательно<\/li><li>Аня · обязательно<\/li><\/ol>/);
+assert.match(queue,/Время подачи не записано<\/p><ul><li>Вика · обязательно<\/li><\/ul>/);
 console.log('Roster grid UI checks passed: greyed row in place, not editable, not counted, escaped; wished days marked; shift counts.');

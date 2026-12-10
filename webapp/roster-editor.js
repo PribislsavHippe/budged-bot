@@ -147,7 +147,7 @@
     }
     function accept(data,replace){
       const keep=cur&&cur.id===data.id&&!replace?cur.draft:null;
-      if(cur?.id!==data.id){undo=[];redo=[];forcePick=false;}
+      if(cur?.id!==data.id){undo=[];redo=[];forcePick=false;offsInfo=null;}
       cur={...data,days:daysOf(data.start,data.end),draft:keep||data.draft};
       for(const key of ['off','cells','wish_off','wish_starts','days','events'])cur.draft[key]=cur.draft[key]||{};
       cur.draft.variants=cur.draft.variants||[];
@@ -416,6 +416,7 @@
     function blockDay(f){
       const day=f.day,dis=day?'':' disabled',s=day?D().days[day]||{}:{},event=day?D().events[day]||'':'';
       const opening=day?(s.openers??(money(day)?2:1)):'';
+      const order=G.wishOrder(offsInfo?.request_order?.[day]);
       q('.re-day').innerHTML=`<h4 class="re-sub">День<small>${day?esc(cur.holidays?.[day]||''):''}</small></h4>
         <div class="re-fields"><label>Людей<input type="number" min="0" max="60" data-day-field="count"${dis} value="${day?need(day):''}"></label>
         <label>Открывают<input type="number" min="0" max="10" data-day-field="openers"${dis} value="${opening}"></label>
@@ -423,7 +424,8 @@
         <label class="re-check-row"><input type="checkbox" data-approve-count${dis} ${s.approved_count!=null?'checked':''}> Утвердить число людей в смене</label>
         <label class="re-check-row"><input type="checkbox" data-holiday${dis} ${day&&holiday(day)?'checked':''}> Праздник</label>
         <label>Событие дня<input list="re-events" data-event maxlength="40"${dis} value="${esc(event)}" placeholder="Генуборка, собрание…"></label>
-        <datalist id="re-events">${EVENTS.map(x=>`<option value="${x}">`).join('')}</datalist>`;
+        <datalist id="re-events">${EVENTS.map(x=>`<option value="${x}">`).join('')}</datalist>
+        <div class="re-asks" data-day-wish-order${order?'':' hidden'}>${order}</div>`;
     }
     function blockPerson(p){
       const dis=p?'':' disabled',wish=p?(D().wish_starts[p.name]||[]).join(', '):'';
@@ -614,9 +616,17 @@
     // Сколько сотрудников уже записали обязательные выходные в Telegram.
     async function refreshOffs(){
       if(!cur)return;
-      try{offsInfo=await api('offs',{id:cur.id});}catch(e){offsInfo=null;}
+      const id=cur.id;let result;
+      try{result=await api('offs',{id});}catch(e){result=null;}
+      if(cur?.id!==id)return;
+      offsInfo=result;
       renderState();renderAsks();
       if(!showPick())renderGrid();
+      const order=q('[data-day-wish-order]');
+      if(order){
+        order.innerHTML=G.wishOrder(offsInfo?.request_order?.[focusOf().day]);
+        order.hidden=!order.innerHTML;
+      }
     }
     // Что люди записали в Telegram: видно до сборки, в таблице — пунктиром, здесь — списком.
     const WD=['пн','вт','ср','чт','пт','сб','вс'];
@@ -722,7 +732,7 @@
     async function setPlace(id){
       if(!id||id===placeId||!(await flush()))return;
       holidayEditor?.close();
-      placeId=id;cur=null;periods=[];q('.re-editor').hidden=true;list();
+      placeId=id;cur=null;offsInfo=null;periods=[];q('.re-editor').hidden=true;list();
     }
     addEventListener('beforeunload',e=>{if(cur&&edits!==saved){e.preventDefault();e.returnValue='';}});
     addEventListener('resize',()=>{if(cur&&!normalEditor.hidden&&!q('.re-editview').hidden)sizeGrid();});

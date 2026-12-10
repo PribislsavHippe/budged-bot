@@ -892,6 +892,7 @@ async def offs_action(request, uid, row, start, end, send):
                 fresh += 1
     return {'total': len(links), 'answered': len(answered), 'answered_links': answered, 'fresh': fresh, 'sent': sent,
             'requests': {links[link]: sorted(got[link]) for link in answered if got[link]},
+            'request_order': roster_wishes.request_order(got, replies, links, start, end),
             'desired': {links[link]: replies[link]['desired_days'] for link in answered
                         if link in replies and replies[link]['desired_days']},
             'weekdays': {links[link]: w['days'] for link, w in wishes.items() if link in links and w['days']},

@@ -68,6 +68,35 @@ async def requests(period_id):
     return {row['link_id']: row for row in rows}
 
 
+def request_order(got, replies, links, start, end):
+    """Only date-specific wishes, ordered by when the date was first requested."""
+    by_day = {}
+    first, last = start.isoformat(), end.isoformat()
+    for link, days in got.items():
+        name = links.get(link)
+        if name is None:
+            continue
+        reply = replies.get(link, {})
+        times = reply.get('requested_at_by_day') or {}
+        choices = dict.fromkeys(reply.get('desired_days') or (), 'preferred')
+        choices.update(dict.fromkeys(days, 'required'))
+        for day, kind in choices.items():
+            if not isinstance(day, str) or not first <= day <= last:
+                continue
+            try:
+                stamp = datetime.fromisoformat(times.get(day))
+                if stamp.tzinfo is None:
+                    stamp = None
+            except (TypeError, ValueError):
+                stamp = None
+            by_day.setdefault(day, []).append((stamp, name, kind))
+    unknown = datetime.max.replace(tzinfo=timezone.utc)
+    return {day: [{'name': name, 'kind': kind, 'ranked': stamp is not None}
+                  for stamp, name, kind in sorted(entries,
+                      key=lambda x: (x[0] is None, x[0] or unknown, x[1].casefold(), x[1]))]
+            for day, entries in by_day.items()}
+
+
 async def save(uid, link, row, operation, changes, *, revision=None, weekdays=None, pattern=None, clear=False):
     """Write all parts of one reply in one transaction, including permanent wishes."""
     return (await db._execute(db.supabase.rpc('write_roster_wishes', {

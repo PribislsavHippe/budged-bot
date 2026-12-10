@@ -33,6 +33,7 @@
         <h4 class="re-sub" data-day-label></h4>
         <div class="re-fields"><label>Людей<input type="number" min="0" max="60" data-day-count></label></div>
         <label class="re-check-row"><input type="checkbox" data-approve-count> Утвердить число людей в смене</label>
+        <div class="re-asks" data-day-wish-order hidden></div>
       </section>
       <section class="sg-sheet" hidden><div class="sg-scroll"><table></table></div></section>`;
     root.appendChild(view);
@@ -247,6 +248,9 @@
     function showDaySettings() {
       dayCount.value = need(selectedDay) ?? '';
       approval.checked = approvedCount(selectedDay) != null;
+      const order = q('[data-day-wish-order]');
+      order.innerHTML = G.wishOrder(partFor(selectedDay)?.replies.request_order?.[selectedDay]);
+      order.hidden = !order.innerHTML;
     }
     async function saveDaySettings(settings) {
       const day = selectedDay, row = partFor(day);

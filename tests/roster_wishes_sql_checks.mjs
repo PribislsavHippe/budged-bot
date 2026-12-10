@@ -29,6 +29,9 @@ try {
   await exec('INSERT INTO rosters(id,restaurant_id,start_date,end_date,draft) VALUES($1,$2,$3,$4,$5)',P,R,oldStart,oldEnd,draft);
   await exec('INSERT INTO day_off_requests(link_id,restaurant_id,start_date,end_date,days) VALUES($1,$2,$3,$4,$5)',A,R,oldStart,oldEnd,'["2026-11-18"]');
   await db.exec(await source('migration_v37.sql'));
+  await db.exec(await source('migration_v53.sql'));
+  const times=async (period,link)=>(await exec('SELECT requested_at_by_day FROM day_off_requests WHERE roster_id=$1 AND link_id=$2',period,link)).rows[0].requested_at_by_day;
+  assert.deepEqual(await times(P,A),{}); // No invented time for a legacy request.
   assert.equal((await exec('SELECT collect_wishes_at FROM rosters WHERE id=$1',P)).rows[0].collect_wishes_at,null);
   assert.deepEqual((await exec('SELECT roster_id,desired_days,days FROM day_off_requests WHERE link_id=$1',A)).rows[0],
     {roster_id:P,desired_days:[],days:['2026-11-18']});
@@ -40,11 +43,15 @@ try {
   const mixed=await write({operation:op(3),revision:1,
     changes:{'2026-11-18':'preferred','2026-11-22':'required'},weekdays:[1],pattern:'3/3'});
   assert.deepEqual(mixed,{status:'ok',revision:2,days:['2026-11-22'],desired_days:['2026-11-18'],weekdays:[1],pattern:'3/3'});
+  const added=await times(P,A);
+  assert.deepEqual(Object.keys(added),['2026-11-22']);
+  assert.ok(Number.isFinite(Date.parse(added['2026-11-22'])));
   assert.equal((await write({operation:op(4),revision:1,changes:{'2026-11-18':'none'}})).status,'conflict');
   const edit=await write({operation:op(5),revision:2,changes:{'2026-11-18':'none'}});
   assert.deepEqual(edit.desired_days,[]);
   assert.deepEqual(await write({operation:op(3),revision:1,changes:{'2026-11-18':'preferred'}}),mixed);
   assert.deepEqual((await exec('SELECT desired_days FROM day_off_requests WHERE link_id=$1',A)).rows[0].desired_days,[]);
+  assert.deepEqual(await times(P,A),added);
 
   // A trigger failure rolls back the period and all linked replies together.
   await db.exec('RESET ROLE');
@@ -55,6 +62,7 @@ try {
   await exec("UPDATE rosters SET start_date='2026-11-17',end_date='2026-11-20' WHERE id=$1",P);
   const moved=(await exec('SELECT days,desired_days,revision,roster_id FROM day_off_requests WHERE link_id=$1',A)).rows[0];
   assert.deepEqual(moved,{days:[],desired_days:[],revision:4,roster_id:P});
+  assert.deepEqual(await times(P,A),{});
   await exec('UPDATE day_off_requests SET waiting=true WHERE roster_id=$1',P);
   await exec('DELETE FROM rosters WHERE id=$1',P);
   assert.deepEqual((await exec('SELECT roster_id,waiting FROM day_off_requests WHERE link_id=$1',A)).rows[0],{roster_id:null,waiting:false});
@@ -84,6 +92,27 @@ try {
   assert.equal(manualRepeat.stage,2);
   assert.equal(manualRepeat.link_id,manual.link_id);
   assert.equal(await claim('2026-11-15T08:00:00Z'),null);
+
+  const rankedDay='2026-11-26', otherDay='2026-11-27';
+  const afterClockTick=()=>new Promise(resolve=>setTimeout(resolve,15));
+  await write({period:Q,operation:op(100),changes:{[rankedDay]:'preferred'}});
+  const firstTime=(await times(Q,A))[rankedDay];
+  await afterClockTick();
+  await write({actor:3,link:B,period:Q,operation:op(101),changes:{[rankedDay]:'required'}});
+  const secondTime=(await times(Q,B))[rankedDay];
+  assert.ok(Date.parse(firstTime)<Date.parse(secondTime));
+  await write({period:Q,operation:op(102),changes:{[rankedDay]:'required',[otherDay]:'preferred'}});
+  assert.equal((await times(Q,A))[rankedDay],firstTime);
+  assert.ok((await times(Q,A))[otherDay]);
+  await write({period:Q,operation:op(103),changes:{[rankedDay]:'none'}});
+  assert.equal((await times(Q,A))[rankedDay],undefined);
+  await afterClockTick();
+  await write({period:Q,operation:op(104),changes:{[rankedDay]:'required'}});
+  const readdedTime=(await times(Q,A))[rankedDay];
+  assert.ok(Date.parse(readdedTime)>Date.parse(secondTime));
+  await write({period:Q,operation:op(102)});
+  assert.equal((await times(Q,A))[rankedDay],readdedTime);
+
   await db.exec('RESET ROLE');
   const other='aaaaaaaa-0000-0000-0000-000000000002';
   await exec("INSERT INTO restaurants(id,name,owner_id) VALUES($1,'Другой ресторан',4)",other);
@@ -97,6 +126,7 @@ try {
   await db.exec('RESET ROLE');
   await db.exec('SET ROLE anon');
   await assert.rejects(db.query('SELECT * FROM roster_wish_notices'),/permission/);
+  await assert.rejects(db.query('SELECT requested_at_by_day FROM day_off_requests'),/permission/);
   await assert.rejects(claim('2026-11-13T07:00:00Z'),/permission/);
   console.log('v37 wishes passed: migration, access, atomic edit, replay, date moves, and reminder deduplication.');
 } finally {await db.close();}

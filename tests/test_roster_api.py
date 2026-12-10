@@ -826,6 +826,39 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(mine), 1)
         self.assertIn('пн 16 — с 9', mine[0])
 
+    async def test_offs_orders_per_date_by_first_request_only_for_managers(self):
+        day, another = '2026-12-21', '2026-12-22'
+        made = await self.roster('create', MANAGER, restaurant_id=PLACE, start=day, end=another)
+        row = self.fake.rows['rosters'][0]
+        row['collect_wishes_at'] = '2026-12-10T09:00:00Z'
+        people = {p['name']: p['link'] for p in row['draft']['people']}
+        self.fake.rows['day_off_requests'] = [
+            {'link_id': people['Аня'], 'roster_id': row['id'], 'answered': True,
+             'days': [day, another], 'desired_days': [],
+             'requested_at_by_day': {day: '2026-12-15T10:00:00+00:00', another: '2026-12-11T09:00:00Z'}},
+            {'link_id': people['Боря'], 'roster_id': row['id'], 'answered': True,
+             'days': [another], 'desired_days': [day],
+             'requested_at_by_day': {day: '2026-12-15T12:00:00+03:00', another: '2026-12-12T09:00:00Z'}},
+            {'link_id': people['Вика'], 'roster_id': row['id'], 'answered': True,
+             'days': [day], 'desired_days': [], 'updated_at': '2026-12-01T10:00:00Z'},
+            {'link_id': people['Гоша'], 'roster_id': str(uuid4()), 'answered': True,
+             'days': [day], 'desired_days': [], 'requested_at_by_day': {day: '2026-12-01T10:00:00Z'}},
+        ]
+        await self.roster('offs', WAITER, 403, id=row['id'])
+        await self.roster('offs', STRANGER, 404, id=row['id'])
+        result = await self.roster('offs', MANAGER, id=row['id'])
+        self.assertEqual(result['request_order'], {
+            day: [
+                {'name': 'Боря', 'kind': 'preferred', 'ranked': True},
+                {'name': 'Аня', 'kind': 'required', 'ranked': True},
+                {'name': 'Вика', 'kind': 'required', 'ranked': False},
+            ],
+            another: [
+                {'name': 'Аня', 'kind': 'required', 'ranked': True},
+                {'name': 'Боря', 'kind': 'required', 'ranked': True},
+            ],
+        })
+
     async def test_check_offs_sends_to_saved_roster_including_staff_who_already_answered(self):
         import asyncio
 
