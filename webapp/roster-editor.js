@@ -669,8 +669,9 @@
       if(!(await flush()))return;
       const problems=cur.check?.problems||0;
       if(!confirm(problems?`Нарушений: ${problems}. Всё равно опубликовать?`:'Опубликовать?'))return;
+      const confirmAvailability=cur.check?.availability_conflicts||[];
       busy=true;renderState();error('');const {id,revision}=cur,version=edits;
-      try{const data=await api('publish',{id,revision});
+      try{const data=await api('publish',{id,revision,confirm_availability:confirmAvailability});
         // Если всё же что-то изменилось за время запроса, локальный черновик остаётся и уйдёт следующим сохранением.
         accept(data,version===edits);renderAll();
         toast(data.notified?`Опубликовано. Сообщение отправлено: ${data.notified}`:'Опубликовано');}

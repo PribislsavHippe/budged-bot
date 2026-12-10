@@ -330,13 +330,18 @@ def to_schedule(draft):
     return schedule
 
 
-def check(draft, start, end):
+def availability_conflicts(unavailable):
+    return [{'name': name, 'day': day.isoformat(), 'start_min': round(rule.earliest * 60),
+             'end_min': round(rule.latest * 60)} for name, day, rule in sorted(unavailable, key=lambda x: (x[1], x[0]))]
+
+
+def check(draft, start, end, *, findings=None):
     """Что нарушено в текущем черновике: тот же разбор, что после сборки."""
     if not draft['people']:
-        return {'text': 'Добавь людей в график.', 'problems': 0, 'days': {}, 'items': []}
+        return {'text': 'Добавь людей в график.', 'problems': 0, 'days': {}, 'items': [], 'availability_conflicts': []}
     request = to_request(draft, start, end)
     schedule = to_schedule(draft)
-    found = roster.audit(request, schedule)
+    found = findings if findings is not None else roster.audit(request, schedule)
     # Красным — только нехватка людей (решение владельца 16.11.2026). Открытие и закрытие остаются
     # в списке «Что не получилось»: день с нужным числом людей не должен выглядеть сорванным.
     flagged = {}
@@ -357,7 +362,8 @@ def check(draft, start, end):
                 break
             bullets.append(line[2:])
     items = [{'day': day.isoformat(), 'name': name, 'text': line} for (day, name), line in zip(where, bullets)]
-    return {'text': text, 'problems': len(where), 'days': flagged, 'items': items}
+    return {'text': text, 'problems': len(where), 'days': flagged, 'items': items,
+            'availability_conflicts': availability_conflicts(found.unavailable)}
 
 
 def build_all(draft, start, end, requested=None, weekdays=None, *, preferred=None, patterns=None, history=None,
@@ -791,12 +797,15 @@ async def handle(request):
             now = datetime.now(timezone.utc).isoformat()
             draft = dict(without_auto_days_off(row['draft']))
             draft['time_rules'], _ = await time_rules_for(row['restaurant_id'], start, end, draft)
-            unavailable = roster.audit(to_request(draft, start, end), to_schedule(draft)).unavailable
-            if unavailable:
-                name, day, rule = unavailable[0]
+            findings = roster.audit(to_request(draft, start, end), to_schedule(draft))
+            conflicts = availability_conflicts(findings.unavailable)
+            # Менеджер может подтвердить только те нарушения, которые видел. Новые часы
+            # сотрудника, изменившиеся после открытия черновика, надо показать отдельно.
+            if conflicts and body.get('confirm_availability') != conflicts:
+                name, day, rule = findings.unavailable[0]
                 return response({'error': roster.time_problem(name, day, rule),
                                  'availability_conflict': {'name': name, 'day': day.isoformat()},
-                                 'check': check(draft, start, end)}, 400)
+                                 'check': check(draft, start, end, findings=findings)}, 400)
             saved = await _save(row, uid, revision, {'draft': draft, 'published': without_removed(draft),
                                                      'published_at': now})
             _track(uid, 'roster_republished' if row.get('published_at') else 'roster_published')

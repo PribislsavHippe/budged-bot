@@ -686,6 +686,30 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         await self.roster('publish', MANAGER, id=corrected['id'], revision=corrected['revision'])
         self.assertEqual(self.fake.rows['rosters'][0]['published']['cells']['Аня'][day], '9-17')
 
+    async def test_manager_can_publish_after_confirming_current_availability_conflict(self):
+        day = '2026-12-23'
+        made = await self.roster('create', MANAGER, restaurant_id=PLACE, start=day, end=day)
+        worker = next(person for person in made['draft']['people'] if person['name'] == 'Аня')
+        rule = {'link_id': worker['link'], 'restaurant_id': PLACE, 'target': day, 'kind': 'limit',
+                'start_min': 540, 'end_min': 1020}
+        self.fake.rows['shift_time_rules'] = [rule]
+        made['draft']['cells'].setdefault('Аня', {})[day] = '9'
+        saved = await self.roster('save', MANAGER, id=made['id'], revision=made['revision'], draft=made['draft'])
+        payload = {'id': saved['id'], 'revision': saved['revision']}
+        confirmed = saved['check']['availability_conflicts']
+        self.assertEqual(confirmed, [{'name': 'Аня', 'day': day, 'start_min': 540, 'end_min': 1020}])
+        await self.roster('publish', MANAGER, 400, **payload)
+        await self.roster('publish', MANAGER, 400, **payload, confirm_availability=True)
+        rule['end_min'] = 960
+        late = await self.roster('publish', MANAGER, 400, **payload, confirm_availability=confirmed)
+        self.assertEqual(late['check']['availability_conflicts'], [{**confirmed[0], 'end_min': 960}])
+        self.assertIsNone(self.fake.rows['rosters'][0]['published'])
+        accepted = await self.roster('publish', MANAGER, **payload,
+                                     confirm_availability=late['check']['availability_conflicts'])
+        self.assertTrue(accepted['published_at'])
+        self.assertEqual(self.fake.rows['rosters'][0]['published']['cells']['Аня'][day], '9')
+        self.assertTrue(accepted['check']['availability_conflicts'])
+
     async def test_creating_a_schedule_builds_variants_and_the_rest_follows(self):
         made = await self.roster('create', MANAGER, restaurant_id=PLACE, start='2026-11-16', end='2026-11-22')
         # Менеджер в график смен не попадает: в нём только официанты.
