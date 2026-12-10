@@ -7,6 +7,14 @@ import {runInNewContext} from 'node:vm';
 const window={};
 runInNewContext(readFileSync(new URL('../webapp/schedule-grid.js',import.meta.url),'utf8'),{window,Date,Math,String,Number,Object,Array,Set,Map,JSON,isNaN,parseFloat,parseInt});
 const G=window.ScheduleGrid;
+// Интервал можно вставить как он показан в расписании, с типографским тире.
+for (const value of ['9-17','9–17','09:15 — 17:30','9−17']) {
+  const shift = G.parse(value);
+  assert.ok(shift, `parse shift interval: ${value}`);
+  assert.equal(shift.start, value === '09:15 — 17:30' ? 9.25 : 9);
+  assert.equal(shift.end, value === '09:15 — 17:30' ? 17.5 : 17);
+}
+assert.equal(G.parse('9––17'), null);
 const days=['2026-11-16','2026-11-17'];
 const html=G.table({days,edit:true,weekGap:false,people:[{name:'Аня',cells:{'2026-11-16':'9'}},{name:'Боря',cells:{}}],
   removed:[{name:'<Ира>',cells:{'2026-11-16':'10','2026-11-17':'10'},index:1}]});

@@ -211,7 +211,7 @@
       };
       const commit = async () => {
         if (editing !== input || busy) return;
-        const value = input.value.trim().replace(/[–—]/g,'-');
+        const value = G.normalizeCell(input.value);
         if (value === old) {restore();return;}
         const active = generation;
         const draft = JSON.parse(JSON.stringify(row.draft.draft));

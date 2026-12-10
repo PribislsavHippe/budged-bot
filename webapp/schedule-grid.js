@@ -11,9 +11,11 @@
     ((settings?.holiday??!!holidays?.[iso])||[0,5,6].includes(at(iso).getDay())?6:5);
   const dayName=iso=>{const d=at(iso);return `${WD[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;};
   const period=(a,b)=>{const x=at(a),y=at(b);return x.getMonth()===y.getMonth()?`${x.getDate()}–${y.getDate()} ${MONTHS[y.getMonth()]}`:`${x.getDate()} ${MONTHS[x.getMonth()]} – ${y.getDate()} ${MONTHS[y.getMonth()]}`;};
+  const normalizeCell=value=>String(value??'').trim().replace(/\s*[-–—−]\s*/g,'-');
   function parse(value){
-    const m=/^(?:(\d{1,2}(?::[0-5]\d)?)(?:-(\d{1,2}(?::[0-5]\d)?))?)?(\*)?$/.exec(String(value??'').trim());
-    if(!m||!String(value??'').trim())return null;
+    const text=normalizeCell(value);
+    const m=/^(?:(\d{1,2}(?::[0-5]\d)?)(?:-(\d{1,2}(?::[0-5]\d)?))?)?(\*)?$/.exec(text);
+    if(!m||!text)return null;
     const hour=s=>{const [h,min='0']=s.split(':');return Number(h)+Number(min)/60;};
     return {start:m[1]?hour(m[1]):null,end:m[2]?hour(m[2]):null,note:!!m[3]};
   }
@@ -243,5 +245,5 @@
     return {expand,collapse,refresh:layout};
   }
 
-  window.ScheduleGrid={table,scroller,hover,landscape,parse,clock,works,onDay,esc,dayName,period,at,staffingNeed,WD,MONTHS};
+  window.ScheduleGrid={table,scroller,hover,landscape,parse,normalizeCell,clock,works,onDay,esc,dayName,period,at,staffingNeed,WD,MONTHS};
 })();

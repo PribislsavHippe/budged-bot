@@ -408,7 +408,7 @@
       box.innerHTML=`<h4 class="re-sub">Смена</h4>
         <p class="re-label">Приход</p>
         <div class="re-hours">${STARTS.map(h=>`<button type="button" data-set="${h}"${dis} aria-pressed="${start===h&&v.end==null}">${h}</button>`).join('')}</div>
-        <div class="re-line"><label class="re-range">Интервал <input${dis} value="${v&&v.end!=null?esc(G.clock(start,true)+'-'+G.clock(v.end,true)):''}" placeholder="9-17" inputmode="numeric"></label>
+        <div class="re-line"><label class="re-range">Интервал <input${dis} value="${v&&v.end!=null?esc(G.clock(start,true)+'-'+G.clock(v.end,true)):''}" placeholder="9-17" inputmode="text"></label>
           <button type="button" data-set=""${dis} class="re-clear" aria-pressed="${has&&(!v||start==null)}">Не работает</button></div>
         <div class="re-flags"><button type="button" data-off${dis} aria-pressed="${off}"><i class="sg-s off">вых</i>Обязательный выходной</button>
           <button type="button" data-note${dis} aria-pressed="${!!v?.note}"><i class="sg-s note">★</i>Необычное</button></div>`;
