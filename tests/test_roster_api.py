@@ -901,6 +901,26 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         request = roster_api.to_request(restored['draft'], START, END)
         self.assertEqual(request.wish_dates['Аня'], {date.fromisoformat(day), date.fromisoformat(another)})
 
+    async def test_rebuild_uses_the_current_reply_after_employee_cancels_preferred_day(self):
+        import roster_api
+        day = '2026-11-18'
+        made = await self.roster('create', MANAGER, restaurant_id=PLACE, start='2026-11-16', end='2026-11-22')
+        row = self.fake.rows['rosters'][0]
+        row['collect_wishes_at'] = '2026-11-10T09:00:00Z'
+        worker = next(person for person in made['draft']['people'] if person['name'] == 'Аня')
+        answer = {'link_id': worker['link'], 'roster_id': row['id'], 'answered': True,
+                  'revision': 1, 'days': [], 'desired_days': [day]}
+        self.fake.rows['day_off_requests'] = [answer]
+        built = await self.roster('build', MANAGER, id=made['id'], revision=made['revision'], draft=made['draft'])
+        self.assertIn(day, built['draft']['wish_dates']['Аня'])
+        answer.update(revision=2, desired_days=[])
+        fresh = await self.roster('offs', MANAGER, id=built['id'])
+        self.assertEqual(fresh['desired'], {})
+        self.assertEqual(fresh['request_order'], {})
+        rebuilt = await self.roster('build', MANAGER, id=built['id'], revision=built['revision'], draft=built['draft'])
+        self.assertEqual(rebuilt['draft']['wish_dates'], {})
+        self.assertEqual(roster_api.to_request(rebuilt['draft'], START, END).wish_dates, {})
+
     async def test_check_offs_sends_to_saved_roster_including_staff_who_already_answered(self):
         import asyncio
 

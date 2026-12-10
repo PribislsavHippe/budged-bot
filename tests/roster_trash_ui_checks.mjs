@@ -48,6 +48,12 @@ const queue=G.wishOrder([{name:'<Боря>',kind:'preferred',ranked:true},{name:
 assert.match(queue,/<ol><li>&lt;Боря&gt; · желательно<\/li><li>Аня · обязательно<\/li><\/ol>/);
 assert.match(queue,/Время подачи не записано<\/p><ul><li>Вика · обязательно<\/li><\/ul>/);
 const wishDay='2026-11-16';
+const staleWishDraft={people:[{name:'Аня'}],wish_off:{'Аня':[wishDay]},wish_dates:{'Аня':[wishDay]},off_requested:{'Аня':[wishDay]}};
+const clearedWishes={desired:{},weekdays:{},requests:{},request_order:{}};
+assert.equal(G.preferredDays('Аня',[wishDay],staleWishDraft,null)[0],wishDay,'offline view uses the saved snapshot');
+assert.equal(G.preferredDays('Аня',[wishDay],staleWishDraft,clearedWishes).length,0,'a live removal takes precedence over the snapshot');
+assert.equal(G.editableWishOrder(wishDay,staleWishDraft,clearedWishes),'','removed requests no longer appear in the editor');
+
 const wishDraft={people:[{name:'Аня'},{name:'Боря'},{name:'Вика'}],wish_ignored:{'Боря':[wishDay]}};
 const wishes={request_order:{[wishDay]:[{name:'Аня',kind:'required',ranked:true},{name:'Боря',kind:'preferred',ranked:true}]},
   desired:{'Боря':[wishDay]},weekdays:{'Вика':[0]}};

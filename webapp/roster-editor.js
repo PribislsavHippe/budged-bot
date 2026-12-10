@@ -28,7 +28,7 @@
     let wishes={},places=opts.places||[],placeId=places.some(p=>p.id===opts.placeId)?opts.placeId:places[0]?.id,periods=[],cur=null,team=[],sel=null,side=null;
     let edits=0,saved=0,saving=false,timer=null,busy=false,conflict=false;
     // Отмена: снимки черновика до каждого изменения.
-    let undo=[],redo=[],last=null,forcePick=false,offsInfo=null,toastTimer=null;
+    let undo=[],redo=[],last=null,forcePick=false,offsInfo=null,offsVersion=0,compactWishDay=null,toastTimer=null;
     root.innerHTML=`<div class="re sg">
       <div class="re-guide" role="status"></div>
       <div class="re-head">
@@ -63,7 +63,7 @@
           <aside class="re-aside">
             <section class="re-card re-panel" aria-live="polite" hidden><header class="re-panel-head"><h3 class="re-who"></h3><button type="button" class="re-close" aria-label="Закрыть" title="Закрыть (Esc)">×</button></header>
               <div class="re-block re-person"></div><div class="re-block re-cell"></div><div class="re-block re-day"></div></section>
-            <section class="re-card re-check" aria-label="Проверка правил"><h3>Проверка <span class="re-badge"></span></h3><div class="re-asks" hidden></div><div class="re-report"></div></section>
+            <section class="re-card re-check" aria-label="Проверка правил"><h3>Проверка <span class="re-badge"></span></h3><div class="re-asks" data-wishes-summary hidden></div><div class="re-report"></div></section>
           </aside>
         </div>
       </div>
@@ -73,6 +73,7 @@
     holidayEntry.type='button';holidayEntry.textContent='Новогодний график';holidayEntry.className='re-holiday';holidayEntry.hidden=true;
     normalEditor.querySelector('.re-period').appendChild(holidayEntry);
     const q=s=>root.querySelector(s),grid=q('.sg-edit'),sc=grid.parentElement,sheet=q('.re-sheet');
+    const wishesSummary=q('[data-wishes-summary]');
     const scroll=G.scroller(grid,sc,{sheet});G.hover(grid);
     const error=t=>{q('.re-error').textContent=t||'';};
     // Короткое сообщение внизу экрана: место в вёрстке не занимает, ничего не сдвигает.
@@ -147,7 +148,7 @@
     }
     function accept(data,replace){
       const keep=cur&&cur.id===data.id&&!replace?cur.draft:null;
-      if(cur?.id!==data.id){undo=[];redo=[];forcePick=false;offsInfo=null;}
+      if(cur?.id!==data.id){undo=[];redo=[];forcePick=false;offsInfo=null;compactWishDay=null;}
       cur={...data,days:daysOf(data.start,data.end),draft:keep||data.draft};
       for(const key of ['off','cells','wish_off','wish_ignored','wish_starts','days','events'])cur.draft[key]=cur.draft[key]||{};
       cur.draft.variants=cur.draft.variants||[];
@@ -200,7 +201,7 @@
       if(saving||!cur||edits===saved)return;
       saving=true;const version=edits;renderState();
       try{const data=await api('save',{id:cur.id,revision:cur.revision,draft:D()});saved=version;
-        accept(data,version===edits);if(version===edits)renderGrid();}
+        accept(data,version===edits);if(version===edits){renderGrid();renderAsks();}}
       catch(e){failed(e);
         // Конфликт: правка не записана. Она остаётся несохранённой, пока страницу не обновят; сохранять её
         // поверх чужой версии нельзя, поэтому автосохранение останавливается, а сменить период нельзя.
@@ -355,7 +356,7 @@
     // Два вида одного графика: сначала все варианты сразу, после выбора — правка выбранного.
     // На телефоне график только смотрят: всегда таблица, без выбора вариантов.
     const phone=matchMedia('(max-width: 700px)');
-    phone.addEventListener?.('change',()=>{if(cur)applyView();});
+    phone.addEventListener?.('change',()=>{if(cur){applyView();renderAsks();}});
     const showPick=()=>!phone.matches&&!!cur&&(cur.draft.variants||[]).length>0&&(forcePick||!cur.draft.picked);
     function applyView(){
       const pickMode=showPick();
@@ -366,7 +367,7 @@
     }
     function renderAll(){
       q('.re-editor').hidden=false;q('.re-title').textContent=G.period(cur.start,cur.end);
-      applyView();
+      applyView();renderAsks();
     }
     q('.re-all').onclick=()=>{forcePick=true;applyView();};
 
@@ -578,11 +579,18 @@
       d.removed.splice(i,1);error('');
       side={kind:'person',r:at};sel=null;clearSel();changed();renderPanel();
     }
-    q('.re-day').addEventListener('click',e=>{
-      const b=e.target.closest('button[data-wish-ignore]'),day=focusOf().day;
+    function toggleWish(e,day){
+      const b=e.target.closest('button[data-wish-ignore]');
       if(!b||!day||busy||conflict)return;
       D().wish_ignored=G.toggleWishIgnored(D().wish_ignored,b.dataset.wishIgnore,day);
-      changed();renderPanel();
+      changed();renderPanel();renderAsks();
+    }
+    q('.re-day').addEventListener('click',e=>toggleWish(e,focusOf().day));
+    wishesSummary.addEventListener('click',e=>toggleWish(e,compactWishDay));
+    wishesSummary.addEventListener('change',e=>{
+      if(!e.target.matches('[data-wish-day-picker]'))return;
+      compactWishDay=e.target.value;renderAsks();
+      q('[data-wish-day-picker]')?.focus();
     });
     q('.re-day').addEventListener('change',e=>{
       const t=e.target,day=focusOf().day;if(!day)return;
@@ -621,9 +629,9 @@
     // Сколько сотрудников уже записали обязательные выходные в Telegram.
     async function refreshOffs(){
       if(!cur)return;
-      const id=cur.id;let result;
+      const id=cur.id,version=++offsVersion;let result;
       try{result=await api('offs',{id});}catch(e){result=null;}
-      if(cur?.id!==id)return;
+      if(cur?.id!==id||version!==offsVersion)return;
       offsInfo=result;
       renderState();renderAsks();
       if(!showPick())renderGrid();
@@ -640,21 +648,35 @@
       return Object.entries(by).map(([m,ds])=>`${ds.join(', ')} ${G.MONTHS[m]}`).join(', ');
     }
     function renderAsks(){
-      const box=q('.re-asks'),req=offsInfo?.requests||{},desired=offsInfo?.desired||{},wd=offsInfo?.weekdays||{},pt=offsInfo?.patterns||{},times=offsInfo?.time||{};
+      const box=wishesSummary,req=offsInfo?.requests||{},desired=offsInfo?.desired||{},wd=offsInfo?.weekdays||{},pt=offsInfo?.patterns||{},times=offsInfo?.time||{};
       const names=D().people.map(p=>p.name).filter(n=>req[n]?.length||desired[n]?.length||wd[n]?.length||pt[n]||times[n]?.length);
-      box.hidden=!names.length;
-      box.innerHTML=names.length?`<h4>Пожелания к графику</h4>${names.map(n=>`<p>${esc(n)} — ${[
+      let compact='';
+      if(phone.matches){
+        const preferred=new Set(D().people.flatMap(p=>{
+          const required=(offsInfo?.requests??D().off_requested)?.[p.name]||[];
+          return G.preferredDays(p.name,cur.days,D(),offsInfo,true).filter(day=>!required.includes(day));
+        }));
+        const dates=cur.days.filter(day=>preferred.has(day));
+        compactWishDay=dates.includes(compactWishDay)?compactWishDay:dates[0]||null;
+        if(compactWishDay)compact=`<label>Дата <select data-wish-day-picker>${dates.map(day=>
+          `<option value="${day}"${day===compactWishDay?' selected':''}>${esc(G.dayName(day))}</option>`).join('')}</select></label>
+          ${G.editableWishOrder(compactWishDay,D(),offsInfo,false)}`;
+      }
+      box.hidden=!names.length&&!compact;
+      box.innerHTML=box.hidden?'':`<h4>Пожелания к графику</h4>${compact}${names.map(n=>`<p>${esc(n)} — ${[
         req[n]?.length?`Обязательные: ${esc(daysText(req[n]))}`:'',
         desired[n]?.length?`Желательные: ${esc(daysText(desired[n]))}`:'',wd[n]?.length?`<small>по ${wd[n].map(d=>WD[d]).join(', ')}</small>`:'',
         pt[n]?`<small>график ${esc(pt[n])}</small>`:'',offsInfo?.over?.[n]?`<small class="re-over">больше ${offsInfo.over[n]} — согласовать</small>`:'',
         ...(times[n]||[]).map(t=>`<small>${esc(t)}</small>`)].filter(Boolean).join(' · ')}</p>`).join('')}
-        ${offsInfo?.fresh?'<p><small>Есть новые: «Собрать заново» учтёт их.</small></p>':''}`:'';
+        ${offsInfo?.fresh?'<p><small>Есть новые: «Собрать заново» учтёт их.</small></p>':''}`;
     }
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cur&&!root.closest('[hidden]'))refreshOffs();});
     q('.re-ask').onclick=async()=>{
       if(!cur||busy||!confirm('Отправить сотрудникам просьбу о пожеланиях к графику?'))return;
       busy=true;renderState();error('');
-      try{offsInfo=await api('ask_offs',{id:cur.id});toast(`Отправлено: ${offsInfo.sent}`);}
+      try{const id=cur.id,version=++offsVersion,result=await api('ask_offs',{id});
+        if(cur?.id===id&&version===offsVersion){offsInfo=result;renderAsks();renderGrid();}
+        toast(`Отправлено: ${result.sent}`);}
       catch(e){failed(e);}finally{busy=false;renderState();}
     };
     q('.re-check-offs').onclick=async()=>{
@@ -677,7 +699,7 @@
       if(filled&&!confirm('Собрать заново? Варианты и смены в таблице заменятся, выходные, поставленные вручную, останутся.'))return;
       if(!(await flush()))return;
       busy=true;renderState();error('');toast('Собираю варианты…',true);
-      try{const data=await api('build',{id:cur.id,revision:cur.revision,draft:D()},120000);accept(data,true);sel=null;forcePick=false;renderAll();refreshOffs();toast('');}
+      try{const data=await api('build',{id:cur.id,revision:cur.revision,draft:D()},120000);accept(data,true);offsInfo=null;sel=null;forcePick=false;renderAll();refreshOffs();toast('');}
       catch(e){failed(e);toast('');}finally{busy=false;renderState();}
     };
     q('.re-publish').onclick=async()=>{

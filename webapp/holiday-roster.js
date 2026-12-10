@@ -137,7 +137,7 @@
           if (!active.has(person.link)) continue;
           const {link,name} = person;
           if (!named.has(link)) named.set(link,{name,cells:{},off:[],asked:[],wish:[],parts:[]});
-          const entry = named.get(link), required = replies.requests?.[name] || [];
+          const entry = named.get(link), required = (replies.requests ?? draft.off_requested)?.[name] || [];
           entry.parts[index] = {name,answered:answered.has(link),required};
           Object.assign(entry.cells,draft.cells?.[name]);
           entry.off.push(...(draft.off?.[name] || []));
@@ -182,17 +182,25 @@
       if (!confirm('Собрать заново? Варианты и смены в таблице заменятся, выходные, поставленные вручную, останутся.')) return;
       const active = generation;
       busy = true;controls();error('');status('Собираю варианты…');
+      const rebuilt = [];
       for (const row of rows) {
         if (!sameView(active)) return;
         const {id,revision,draft} = row.draft;
         try {
           const updated = await api('build',{id,revision,draft},120000);
           row.draft = {...row.draft,...updated};
+          // Если сводка не загрузится, таблица покажет пожелания из новой сборки.
+          row.replies = {answered_links:row.replies.answered_links};
+          rebuilt.push(row);
         } catch (err) {
           if (sameView(active)) error(G.period(row.draft.start,row.draft.end) + '. ' + err.message);
           break;
         }
       }
+      if (!sameView(active)) return;
+      await Promise.all(rebuilt.map(async row => {
+        try {row.replies = await api('offs',{id:row.draft.id});} catch (_) {}
+      }));
       if (sameView(active)) {draw();status('');busy = false;controls();}
     };
 

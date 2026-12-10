@@ -248,8 +248,11 @@
   const ownList=(map,name)=>Array.isArray(map?.[name])?map[name]:[];
   function preferredDays(name,days,draft,replies,includeIgnored=false){
     const weekly=ownList(replies?.weekdays,name),ignored=ownList(draft.wish_ignored,name);
-    return [...new Set([...ownList(draft.wish_off,name),...ownList(draft.wish_dates,name),...ownList(replies?.desired,name),
-      ...days.filter(day=>weekly.includes((at(day).getDay()+6)%7))])].filter(day=>includeIgnored||!ignored.includes(day));
+    // Пустой свежий список тоже ответ: снятое пожелание не возвращаем из черновика.
+    const dated=ownList(replies?.desired??draft.wish_dates,name);
+    const recurring=replies?.weekdays==null?ownList(draft.wish_off,name):
+      days.filter(day=>weekly.includes((at(day).getDay()+6)%7));
+    return [...new Set([...dated,...recurring])].filter(day=>includeIgnored||!ignored.includes(day));
   }
   function toggleWishIgnored(source,name,day){
     const next={...source},days=new Set(ownList(next,name));
@@ -257,22 +260,22 @@
     if(days.size)next[name]=[...days];else delete next[name];
     return next;
   }
-  function editableWishOrder(day,draft,replies){
+  function editableWishOrder(day,draft,replies,showTitle=true){
     if(!day)return '';
     const people=new Set(draft.people.map(p=>p.name));
     const entries=(replies?.request_order?.[day]||[]).filter(e=>people.has(e.name));
     const included=new Set(entries.map(e=>e.name));
     for(const name of people){
       if(included.has(name))continue;
-      if(ownList(replies?.requests,name).includes(day)||ownList(draft.off_requested,name).includes(day)){
+      if(ownList(replies?.requests??draft.off_requested,name).includes(day)){
         entries.push({name,kind:'required',ranked:false});
       }else if(preferredDays(name,[day],draft,replies,true).includes(day)){
         entries.push({name,kind:'preferred',ranked:false});
       }
     }
-    return wishOrder(entries,name=>ownList(draft.wish_ignored,name).includes(day));
+    return wishOrder(entries,name=>ownList(draft.wish_ignored,name).includes(day),showTitle);
   }
-  function wishOrder(entries,ignored){
+  function wishOrder(entries,ignored,showTitle=true){
     if(!entries?.length)return '';
     const item=entry=>{
       const preferred=entry.kind==='preferred',name=esc(entry.name);
@@ -281,7 +284,7 @@
         ` <button type="button" data-wish-ignore="${name}" aria-label="${action} желательный выходной: ${name}">${action}</button>`:''}</li>`;
     };
     const ranked=entries.filter(entry=>entry.ranked), unknown=entries.filter(entry=>!entry.ranked);
-    return `<h4 class="re-sub">Пожелания к графику</h4>${ranked.length?`<ol>${ranked.map(item).join('')}</ol>`:''}
+    return `${showTitle?'<h4 class="re-sub">Пожелания к графику</h4>':''}${ranked.length?`<ol>${ranked.map(item).join('')}</ol>`:''}
       ${unknown.length?`<p class="re-wish">Время подачи не записано</p><ul>${unknown.map(item).join('')}</ul>`:''}`;
   }
   window.ScheduleGrid={table,scroller,hover,landscape,parse,normalizeCell,clock,works,onDay,esc,dayName,period,at,staffingNeed,wishOrder,editableWishOrder,preferredDays,toggleWishIgnored,WD,MONTHS};
